@@ -79,10 +79,11 @@ def _open_valid_cache(path: str, params: dict):
         return None
     return ds
 
-def _write_cache(ds: xr.Dataset, path: str, params: dict) -> None:
+def _write_cache(ds: xr.Dataset, path: str, params: dict) -> xr.Dataset:
     ds.attrs.update(params)
     ds.chunk("auto").to_zarr(path, zarr_format=ZARR_FORMAT, mode="w")
     zarr.consolidate_metadata(path)
+    return xr.open_zarr(path, zarr_format=ZARR_FORMAT, consolidated=True)
 
 def _with_lead_in(sst: xr.DataArray, region_name: str, days: int) -> xr.DataArray:
     first = pd.Timestamp(sst.time.values[0])
@@ -257,47 +258,31 @@ def load_or_compute_climatology(region_name: str) -> dict:
     path = get_climatology_path(region_name)
     params = _climatology_params()
     ds = _open_valid_cache(path, params)
-    if ds is not None:
-        return {
-            "sst_threshold": ds["sst_threshold"],
-            "monthly_mean": ds["monthly_mean"],
-            "mmm": ds["mmm"],
-        }
-    result = compute_climatology(region_name)
-    _write_cache(xr.Dataset({
-        "sst_threshold": result["sst_threshold"],
-        "monthly_mean": result["monthly_mean"],
-        "mmm": result["mmm"],
-    }), path, params)
-    return result
+    if ds is None:
+        result = compute_climatology(region_name)
+        ds = _write_cache(xr.Dataset(result), path, params)
+    return {"sst_threshold": ds["sst_threshold"], "monthly_mean": ds["monthly_mean"],
+            "mmm": ds["mmm"]}
 
 def load_or_compute_mhw(sst: xr.DataArray, region_name: str, start: str, end: str) -> dict:
     """Cached compute_mhw()."""
     path = get_mhw_path(region_name, start, end)
     params = _mhw_params()
     ds = _open_valid_cache(path, params)
-    if ds is not None:
-        return {
-            "mhw": ds["mhw"],
-            "exceedance": ds["exceedance"],
-        }
-    result = compute_mhw(sst, region_name)
-    _write_cache(xr.Dataset({
-        "mhw": result["mhw"],
-        "exceedance": result["exceedance"],
-    }), path, params)
-    return result
+    if ds is None:
+        result = compute_mhw(sst, region_name)
+        ds = _write_cache(xr.Dataset({"mhw": result["mhw"], "exceedance": result["exceedance"]}),
+                          path, params)
+    return {"mhw": ds["mhw"], "exceedance": ds["exceedance"]}
 
 def load_or_compute_dhw(sst: xr.DataArray, region_name: str, start: str, end: str) -> xr.DataArray:
     """Cached compute_dhw()."""
     path = get_dhw_path(region_name, start, end)
     params = _dhw_params()
     ds = _open_valid_cache(path, params)
-    if ds is not None:
-        return ds["dhw"]
-    dhw = compute_dhw(sst, region_name)
-    _write_cache(dhw.to_dataset(name="dhw"), path, params)
-    return dhw
+    if ds is None:
+        ds = _write_cache(compute_dhw(sst, region_name).to_dataset(name="dhw"), path, params)
+    return ds["dhw"]
 
 # TODO: add MHW event counting (n_events, mean_duration) per pixel
 # Challenge: apply_ufunc with vectorize=True is slow for large grids
