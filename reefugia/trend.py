@@ -6,10 +6,6 @@ import time
 import numpy as np
 import pandas as pd
 import xarray as xr
-from sklearn.linear_model import LinearRegression
-from sklearn.preprocessing import PolynomialFeatures
-from sklearn.pipeline import make_pipeline
-from sklearn.metrics import r2_score
 
 from reefugia.analyse import area_weighted_mean
 from reefugia.constants import ZARR_FORMAT
@@ -177,28 +173,21 @@ def load_or_fetch_crw_annual_max(region_name: str, start_year: int = 1986,
 # ── Trend fitting ─────────────────────────────────────────────────────────────
 
 def fit_trend(da_annual: xr.DataArray, degree: int = 1) -> dict:
-    """Polynomial fit to regional annual max DHW; returns dict incl. model and r2."""
+    """Polynomial fit to regional annual max DHW; returns dict incl. coefficients and r2."""
     regional_mean = area_weighted_mean(da_annual).compute()
-    years = regional_mean.year.values.astype(float)
-    values = regional_mean.values
+    coefficients = regional_mean.polyfit("year", degree, skipna=True)["polyfit_coefficients"]
+    y_fit = xr.polyval(regional_mean.year, coefficients).where(regional_mean.notnull())
 
-    mask = ~np.isnan(values)
-    X = years[mask].reshape(-1, 1)
-    y = values[mask]
-
-    pipeline = make_pipeline(PolynomialFeatures(degree=degree), LinearRegression())
-    pipeline.fit(X, y)
-
-    y_fit_full = np.full_like(values, np.nan)
-    y_fit_full[mask] = pipeline.predict(X)
+    residual = ((regional_mean - y_fit) ** 2).sum()
+    total = ((regional_mean - regional_mean.mean()) ** 2).sum()
 
     return {
         "degree": degree,
-        "years": years,
-        "values": values,
-        "y_fit": y_fit_full,
-        "r2": r2_score(y, pipeline.predict(X)),
-        "model": pipeline,
+        "years": regional_mean.year.values.astype(float),
+        "values": regional_mean.values,
+        "y_fit": y_fit.values,
+        "r2": float(1 - residual / total),
+        "coefficients": coefficients,
     }
 
 
@@ -206,30 +195,8 @@ def fit_trend(da_annual: xr.DataArray, degree: int = 1) -> dict:
 
 def pixel_trend(da_annual: xr.DataArray, degree: int = 1) -> xr.DataArray:
     """Per-pixel trend slope in DHW/yr (at the last year if degree > 1)."""
-    da_computed = da_annual.compute()
-    years = da_computed.year.values.astype(float)
-    last_year = years[-1]
-
-    def _pixel_slope(values: np.ndarray) -> float:
-        mask = ~np.isnan(values)
-        if mask.sum() < max(3, degree + 1):
-            return np.nan
-        X = years[mask].reshape(-1, 1)
-        y = values[mask]
-        pipe = make_pipeline(PolynomialFeatures(degree=degree), LinearRegression())
-        pipe.fit(X, y)
-        if degree == 1:
-            return float(pipe.named_steps["linearregression"].coef_[1])
-        # numerical derivative at last_year
-        h = 0.5
-        return float(
-            (pipe.predict([[last_year + h]]) - pipe.predict([[last_year - h]]))[0] / (2 * h)
-        )
-
-    return xr.apply_ufunc(
-        _pixel_slope,
-        da_computed,
-        input_core_dims=[["year"]],
-        vectorize=True,
-        output_dtypes=[float],
-    )
+    da = da_annual.compute()
+    coefficients = da.polyfit("year", degree, skipna=True)["polyfit_coefficients"]
+    last_year = float(da.year[-1])
+    slope = sum(k * coefficients.sel(degree=k) * last_year ** (k - 1) for k in range(1, degree + 1))
+    return slope.where(da.notnull().sum("year") >= max(3, degree + 1))

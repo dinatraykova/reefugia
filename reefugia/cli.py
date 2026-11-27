@@ -11,14 +11,20 @@ from reefugia import constants, fetch, detect, analyse, visualise
 from reefugia.constants import ANALYSIS_START, ANALYSIS_END
 
 @click.command()
-@click.option("--region", default="coral_triangle", show_default=True, help="Region to analyse")
-@click.option("--start", default=ANALYSIS_START, show_default=True, help="Start date (YYYY-MM-DD)")
-@click.option("--end", default=ANALYSIS_END, show_default=True, help="End date (YYYY-MM-DD)")
+@click.option("--region", type=click.Choice(sorted(fetch.REGIONS)), default="coral_triangle",
+              show_default=True, help="Region to analyse")
+@click.option("--start", type=click.DateTime(["%Y-%m-%d"]), metavar="YYYY-MM-DD", default=ANALYSIS_START,
+              show_default=True, help="Start date")
+@click.option("--end", type=click.DateTime(["%Y-%m-%d"]), metavar="YYYY-MM-DD", default=ANALYSIS_END,
+              show_default=True, help="End date")
 @click.option("--sst", "sst_product", type=click.Choice(sorted(fetch.SST_DATASETS)),
               default=constants.SST_PRODUCT, show_default=True,
               help="SST product: c3s (recommended for DHW) or ostia (DHW runs high, see README)")
 def main(region, start, end, sst_product):
     """🪸 Reefugia — coral bleaching thermal stress analysis."""
+    if end < start:
+        raise click.BadParameter("--end is before --start")
+    start, end = start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
 
     constants.SST_PRODUCT = sst_product
     tag = f"{region}_{sst_product}_{start}_{end}"
