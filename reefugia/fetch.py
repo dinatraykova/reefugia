@@ -13,9 +13,9 @@ SST_DATASETS = {
 # TODO: replace with proper polygon boundaries from regionmask for finer analysis
 REGIONS = {
     "coral_triangle": {
-        # Official CTI boundary: 23°N to 16°S, 90°E to 175°E
+        # Philippines to the Solomon Islands (Veron et al. 2009)
         "min_lon": 110.0,
-        "max_lon": 155.0,
+        "max_lon": 163.0,
         "min_lat": -15.0,
         "max_lat": 20.0,
     },
