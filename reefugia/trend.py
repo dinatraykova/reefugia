@@ -11,6 +11,7 @@ from sklearn.preprocessing import PolynomialFeatures
 from sklearn.pipeline import make_pipeline
 from sklearn.metrics import r2_score
 
+from reefugia.analyse import area_weighted_mean
 from reefugia.constants import ZARR_FORMAT
 from reefugia.fetch import get_region
 
@@ -171,13 +172,6 @@ def load_or_fetch_crw_annual_max(region_name: str, start_year: int = 1986,
     dhw = xr.concat(years, dim="year").compute()
     _save(dhw, "dhw", path)
     return dhw
-
-
-# ── Aggregation ──────────────────────────────────────────────────────────────
-
-def area_weighted_mean(da: xr.DataArray) -> xr.DataArray:
-    weights = np.cos(np.deg2rad(da.latitude))
-    return da.weighted(weights).mean(dim=["latitude", "longitude"])
 
 
 # ── Trend fitting ─────────────────────────────────────────────────────────────

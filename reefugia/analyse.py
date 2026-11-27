@@ -21,39 +21,48 @@ def hotspot(field: xr.DataArray, q: float = TOP_QUANTILE) -> tuple[float, float]
     return float(lat[nearest]), float(lon[nearest])
 
 
-def summarise_mhw(mhw_days: xr.DataArray, ocean_mask: xr.DataArray) -> dict:
-    """Ocean-only summary stats of MHW days per pixel."""
+def area_weighted_mean(da: xr.DataArray) -> xr.DataArray:
+    return _weighted(da).mean(dim=["latitude", "longitude"])
 
-    hotspot_lat, hotspot_lon = hotspot(mhw_days.where(ocean_mask))
-    mhw_counts = mhw_days.where(ocean_mask).values.flatten()
-    mhw_counts = mhw_counts[~np.isnan(mhw_counts)]
+
+def _weighted(field: xr.DataArray):
+    # pixels shrink towards the poles, so weight each by cos(latitude)
+    return field.weighted(np.cos(np.deg2rad(field.latitude)))
+
+
+def summarise_mhw(mhw_days: xr.DataArray, ocean_mask: xr.DataArray) -> dict:
+    """Ocean-only, area-weighted summary stats of MHW days per pixel."""
+
+    days = mhw_days.where(ocean_mask)
+    hotspot_lat, hotspot_lon = hotspot(days)
+    w = _weighted(days)
 
     return {
-    "n_ocean_pixels": len(mhw_counts),
-    "mean_days": float(mhw_counts.mean()),
-    "median_days": float(np.median(mhw_counts)),
-    "p99_days": float(np.quantile(mhw_counts, TOP_QUANTILE)),
-    "max_days": float(mhw_counts.max()),
-    "pct_affected": float((mhw_counts > 0).mean() * 100),
+    "n_ocean_pixels": int(days.count()),
+    "mean_days": float(w.mean()),
+    "median_days": float(w.quantile(0.5)),
+    "p99_days": float(w.quantile(TOP_QUANTILE)),
+    "max_days": float(days.max()),
+    "pct_affected": float(_weighted((days > 0).where(days.notnull())).mean() * 100),
     "hotspot_lat": hotspot_lat,
     "hotspot_lon": hotspot_lon,
     }
 
 def summarise_dhw(dhw: xr.DataArray, ocean_mask: xr.DataArray) -> dict:
-    """Ocean-only summary stats of peak DHW per pixel."""
+    """Ocean-only, area-weighted summary stats of peak DHW per pixel."""
 
-    dhw_max = dhw.max(dim='time')
-    hotspot_lat, hotspot_lon = hotspot(dhw_max.where(ocean_mask))
-    dhw_values = dhw_max.where(ocean_mask).values.flatten()
-    dhw_values = dhw_values[~np.isnan(dhw_values)]
+    peak = dhw.max(dim='time').where(ocean_mask)
+    hotspot_lat, hotspot_lon = hotspot(peak)
+    w = _weighted(peak)
+    ocean = peak.notnull()
 
     return{
-        "n_ocean_pixels": len(dhw_values),
-        "p99_dhw": float(np.quantile(dhw_values, TOP_QUANTILE)),
-        "max_dhw": float(dhw_values.max()),
-        "mean_peak_dhw": float(dhw_values.mean()),
-        "pct_above_4": float((dhw_values >= 4).mean() * 100),
-        "pct_above_8": float((dhw_values >= 8).mean() * 100),
+        "n_ocean_pixels": int(peak.count()),
+        "p99_dhw": float(w.quantile(TOP_QUANTILE)),
+        "max_dhw": float(peak.max()),
+        "mean_peak_dhw": float(w.mean()),
+        "pct_above_4": float(_weighted((peak >= 4).where(ocean)).mean() * 100),
+        "pct_above_8": float(_weighted((peak >= 8).where(ocean)).mean() * 100),
         "hotspot_lat": hotspot_lat,
         "hotspot_lon": hotspot_lon,
         }
@@ -61,15 +70,12 @@ def summarise_dhw(dhw: xr.DataArray, ocean_mask: xr.DataArray) -> dict:
 def monthly_sst_anomaly(sst: xr.DataArray, monthly_climatology: xr.DataArray, ocean_mask: xr.DataArray) -> pd.DataFrame:
     """Monthly regional mean SST vs the 1991–2020 climatology (°C)."""
 
-    sst_monthly = (sst.where(ocean_mask)
-                     .mean(dim=["latitude", "longitude"])
+    sst_monthly = (area_weighted_mean(sst.where(ocean_mask))
                      .groupby("time.month")
                      .mean()
                      .compute())
 
-    hist_monthly = (monthly_climatology.where(ocean_mask)
-                                       .mean(dim=["latitude", "longitude"])
-                                       .compute())
+    hist_monthly = area_weighted_mean(monthly_climatology.where(ocean_mask)).compute()
 
     months_present = sst_monthly.month.values
     df = pd.DataFrame({
