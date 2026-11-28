@@ -80,8 +80,8 @@ def _open_valid_cache(path: str, params: dict):
     return ds
 
 def _write_cache(ds: xr.Dataset, path: str, params: dict) -> xr.Dataset:
-    ds.attrs.update(params)
     ds.chunk("auto").to_zarr(path, zarr_format=ZARR_FORMAT, mode="w")
+    zarr.open_group(path, mode="r+", zarr_format=ZARR_FORMAT).attrs.update(params)
     zarr.consolidate_metadata(path)
     return xr.open_zarr(path, zarr_format=ZARR_FORMAT, consolidated=True)
 

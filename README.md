@@ -155,9 +155,9 @@ Red Sea.
 
 With the defaults (C3S SST and NOAA's MMM method) the timing matches closely, with a
 correlation of 0.995 for the regional mean through the year, and the level is close,
-with a mean peak DHW of 11.8 against NOAA's 12.6 °C-weeks (bias −0.7, RMSE 2.8). The
-spatial correlation of peak DHW is 0.68, because the two SST products differ locally,
-most of all in the southern Red Sea.
+with a mean peak DHW of 11.8 against NOAA's 12.6 °C-weeks (bias −0.7, root-mean-square
+error (RMSE) 2.8). The spatial correlation of peak DHW is 0.68, because the two SST
+products differ locally, most of all in the southern Red Sea.
 
 Given NOAA's own SST and MMM, reefugia's DHW code reproduces NOAA's published DHW
 across the whole Red Sea for all of 2023, with correlations of 1.000 in space and
@@ -178,7 +178,8 @@ baseline matters as much as the method. Every combination tested is below.
 | OSTIA | NOAA's own | 0.82 | 17.2 | +4.6 | 5.5 |
 | NOAA CoralTemp | NOAA's own | 1.000 | 12.6 | 0.0 | 0.003 |
 
-NOAA's mean peak DHW is 12.6 °C-weeks. Bias and RMSE are in °C-weeks.
+NOAA's mean peak DHW is 12.6 °C-weeks. Bias and RMSE are the mean and the root-mean-square
+of the pixel-by-pixel difference in peak DHW, in °C-weeks.
 
 - Both Copernicus products run about 0.2 °C warmer than CoralTemp in 2023, so pairing
   either with NOAA's own MMM overshoots.
