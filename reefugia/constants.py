@@ -39,3 +39,6 @@ DHW_WINDOW_DAYS = 84
 
 # zarr storage format version
 ZARR_FORMAT = 2
+
+# bump after changing a calculation, to rebuild the caches
+CACHE_VERSION = 1

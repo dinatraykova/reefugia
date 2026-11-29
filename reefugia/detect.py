@@ -19,6 +19,7 @@ from reefugia.constants import (
     DHW_MMM_END,
     DHW_MMM_REFERENCE_YEAR,
     ZARR_FORMAT,
+    CACHE_VERSION,
 )
 
 # cache paths, one set per SST product
@@ -26,8 +27,11 @@ def _data_path(name: str) -> str:
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(repo_root, "data", name)
 
-def get_climatology_path(region_name: str) -> str:
-    return _data_path(f"climatology_{region_name}_{constants.SST_PRODUCT}.zarr")
+def get_threshold_path(region_name: str) -> str:
+    return _data_path(f"threshold_{region_name}_{constants.SST_PRODUCT}.zarr")
+
+def get_mmm_path(region_name: str) -> str:
+    return _data_path(f"mmm_{region_name}_{constants.SST_PRODUCT}.zarr")
 
 def get_mhw_path(region_name: str, start: str, end: str) -> str:
     return _data_path(f"mhw_{region_name}_{constants.SST_PRODUCT}_{start}_{end}.zarr")
@@ -36,17 +40,15 @@ def get_dhw_path(region_name: str, start: str, end: str) -> str:
     return _data_path(f"dhw_{region_name}_{constants.SST_PRODUCT}_{start}_{end}.zarr")
 
 # settings stored with each cache; a mismatch on load triggers a recompute
-def _mmm_params() -> dict:
-    params = {"sst_product": constants.SST_PRODUCT,
-              "dhw_mmm_baseline": constants.DHW_MMM_BASELINE}
-    if constants.DHW_MMM_BASELINE == "noaa":
-        params.update(dhw_mmm_start=DHW_MMM_START, dhw_mmm_end=DHW_MMM_END,
-                      dhw_mmm_reference_year=DHW_MMM_REFERENCE_YEAR)
-    return params
+def _base_params(region_name: str) -> dict:
+    bounds = fetch.get_region(region_name)
+    return {"cache_version": CACHE_VERSION,
+            "sst_product": constants.SST_PRODUCT,
+            "region_bounds": [float(bounds[k]) for k in ("min_lon", "max_lon", "min_lat", "max_lat")]}
 
-def _climatology_params() -> dict:
+def _threshold_params(region_name: str) -> dict:
     return {
-        **_mmm_params(),
+        **_base_params(region_name),
         "baseline_start": BASELINE_START,
         "baseline_end": BASELINE_END,
         "climatology_percentile": CLIMATOLOGY_PERCENTILE,
@@ -54,19 +56,24 @@ def _climatology_params() -> dict:
         "climatology_smoothing_window_days": CLIMATOLOGY_SMOOTHING_WINDOW_DAYS,
     }
 
-def _mhw_params() -> dict:
-    return {**_climatology_params(),
+def _mmm_params(region_name: str) -> dict:
+    params = {**_base_params(region_name), "dhw_mmm_baseline": constants.DHW_MMM_BASELINE}
+    if constants.DHW_MMM_BASELINE == "noaa":
+        params.update(dhw_mmm_start=DHW_MMM_START, dhw_mmm_end=DHW_MMM_END,
+                      dhw_mmm_reference_year=DHW_MMM_REFERENCE_YEAR)
+    else:
+        params.update(baseline_start=BASELINE_START, baseline_end=BASELINE_END)
+    return params
+
+def _mhw_params(region_name: str) -> dict:
+    return {**_threshold_params(region_name),
             "mhw_persistence_days": MHW_PERSISTENCE_DAYS,
             "mhw_max_gap_days": MHW_MAX_GAP_DAYS}
 
-def _dhw_params() -> dict:
-    return {
-        **_mmm_params(),
-        "baseline_start": BASELINE_START,
-        "baseline_end": BASELINE_END,
-        "bleaching_threshold_offset": BLEACHING_THRESHOLD_OFFSET,
-        "dhw_window_days": DHW_WINDOW_DAYS,
-    }
+def _dhw_params(region_name: str) -> dict:
+    return {**_mmm_params(region_name),
+            "bleaching_threshold_offset": BLEACHING_THRESHOLD_OFFSET,
+            "dhw_window_days": DHW_WINDOW_DAYS}
 
 def _open_valid_cache(path: str, params: dict):
     if not os.path.exists(path):
@@ -170,30 +177,21 @@ def compute_mmm_noaa(sst: xr.DataArray) -> xr.DataArray:
     return monthly.groupby("time.month").map(at_reference_year).max(dim="month")
 
 
-def compute_climatology(region_name: str) -> dict:
-    noaa_mmm = constants.DHW_MMM_BASELINE == "noaa"
-    start = min(BASELINE_START, DHW_MMM_START) if noaa_mmm else BASELINE_START
-    end = max(BASELINE_END, DHW_MMM_END) if noaa_mmm else BASELINE_END
-    sst_all = fetch.fetch_data(region_name, start, end)["analysed_sst"]
-    sst = sst_all.sel(time=slice(BASELINE_START, BASELINE_END))
+def compute_threshold_climatology(region_name: str) -> xr.Dataset:
+    sst = fetch.fetch_data(region_name, BASELINE_START, BASELINE_END)["analysed_sst"]
+    return xr.Dataset({"sst_threshold": compute_threshold(sst),
+                       "monthly_mean": sst.groupby("time.month").mean()})
 
-    threshold = compute_threshold(sst)
-
-    monthly_mean = sst.groupby("time.month").mean()
-    if noaa_mmm:
-        mmm = compute_mmm_noaa(sst_all.sel(time=slice(DHW_MMM_START, DHW_MMM_END)))
-    else:
-        mmm = monthly_mean.max(dim="month")
-
-    return {
-        "sst_threshold": threshold,
-        "monthly_mean": monthly_mean,
-        "mmm": mmm,
-    }
+def compute_mmm(region_name: str) -> xr.DataArray:
+    if constants.DHW_MMM_BASELINE == "noaa":
+        sst = fetch.fetch_data(region_name, DHW_MMM_START, DHW_MMM_END)["analysed_sst"]
+        return compute_mmm_noaa(sst)
+    sst = fetch.fetch_data(region_name, BASELINE_START, BASELINE_END)["analysed_sst"]
+    return sst.groupby("time.month").mean().max(dim="month")
 
 def compute_mhw(sst: xr.DataArray, region_name: str) -> dict:
     """MHW exceedance and persistence masks from ds["analysed_sst"]."""
-    sst_threshold = load_or_compute_climatology(region_name)["sst_threshold"]
+    sst_threshold = load_or_compute_threshold(region_name)["sst_threshold"]
 
     # lead-in so rolling windows are full and earlier events can be joined
     first = sst.time.values[0]
@@ -232,7 +230,7 @@ def compute_dhw(sst: xr.DataArray, region_name: str, mmm: xr.DataArray = None,
     With lead_in=False no earlier SST is fetched, so pass SST that starts 83 days
     before the dates you need (the first 83 days have incomplete windows)."""
     if mmm is None:
-        mmm = load_or_compute_climatology(region_name)["mmm"]
+        mmm = load_or_compute_mmm(region_name)
 
     # lead-in so rolling windows are full from the first day
     first = sst.time.values[0]
@@ -253,21 +251,32 @@ def compute_dhw(sst: xr.DataArray, region_name: str, mmm: xr.DataArray = None,
     return dhw.sel(time=slice(first, None))
 
 # caching wrappers
-def load_or_compute_climatology(region_name: str) -> dict:
-    """Cached climatology dict: sst_threshold, monthly_mean, mmm."""
-    path = get_climatology_path(region_name)
-    params = _climatology_params()
+def load_or_compute_threshold(region_name: str) -> xr.Dataset:
+    """Cached MHW threshold and monthly means."""
+    path, params = get_threshold_path(region_name), _threshold_params(region_name)
     ds = _open_valid_cache(path, params)
     if ds is None:
-        result = compute_climatology(region_name)
-        ds = _write_cache(xr.Dataset(result), path, params)
-    return {"sst_threshold": ds["sst_threshold"], "monthly_mean": ds["monthly_mean"],
-            "mmm": ds["mmm"]}
+        ds = _write_cache(compute_threshold_climatology(region_name), path, params)
+    return ds
+
+def load_or_compute_mmm(region_name: str) -> xr.DataArray:
+    """Cached maximum monthly mean (MMM) for DHW."""
+    path, params = get_mmm_path(region_name), _mmm_params(region_name)
+    ds = _open_valid_cache(path, params)
+    if ds is None:
+        ds = _write_cache(compute_mmm(region_name).to_dataset(name="mmm"), path, params)
+    return ds["mmm"]
+
+def load_or_compute_climatology(region_name: str) -> dict:
+    """Cached climatology dict: sst_threshold, monthly_mean, mmm."""
+    clim = load_or_compute_threshold(region_name)
+    return {"sst_threshold": clim["sst_threshold"], "monthly_mean": clim["monthly_mean"],
+            "mmm": load_or_compute_mmm(region_name)}
 
 def load_or_compute_mhw(sst: xr.DataArray, region_name: str, start: str, end: str) -> dict:
     """Cached compute_mhw()."""
     path = get_mhw_path(region_name, start, end)
-    params = _mhw_params()
+    params = _mhw_params(region_name)
     ds = _open_valid_cache(path, params)
     if ds is None:
         result = compute_mhw(sst, region_name)
@@ -278,7 +287,7 @@ def load_or_compute_mhw(sst: xr.DataArray, region_name: str, start: str, end: st
 def load_or_compute_dhw(sst: xr.DataArray, region_name: str, start: str, end: str) -> xr.DataArray:
     """Cached compute_dhw()."""
     path = get_dhw_path(region_name, start, end)
-    params = _dhw_params()
+    params = _dhw_params(region_name)
     ds = _open_valid_cache(path, params)
     if ds is None:
         ds = _write_cache(compute_dhw(sst, region_name).to_dataset(name="dhw"), path, params)

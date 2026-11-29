@@ -22,49 +22,43 @@ which provides free, open access to ocean data with no quotas. Two SST products 
 supported, and the same one is used for every step. NOAA Coral Reef Watch DHW is
 used as an independent reference to validate reefugia's DHW.
 
-| Variable | Dataset | Resolution |
-|---|---|---|
-| SST, default | Copernicus ESA CCI / C3S reprocessed SST, `C3S-GLO-SST-L4-REP-OBS-SST` | 0.05°, daily |
-| SST, option | Copernicus OSTIA reprocessed foundation SST, `METOFFICE-GLO-SST-L4-REP-OBS-SST` | 0.05°, daily |
-| Degree Heating Weeks (reference) | [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/product/5km/) DHW via ERDDAP | 0.05°, daily |
+| Variable | Dataset | Resolution | Years |
+|---|---|---|---|
+| SST, default | Copernicus ESA CCI / C3S reprocessed SST, `C3S-GLO-SST-L4-REP-OBS-SST` | 0.05°, daily | 1982–2024 |
+| SST, option | Copernicus OSTIA reprocessed foundation SST, `METOFFICE-GLO-SST-L4-REP-OBS-SST` | 0.05°, daily | 1982–2025 |
+| Degree Heating Weeks (reference) | [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/product/5km/) DHW via ERDDAP | 0.05°, daily | 1985–present |
 
 C3S is the default. It is the ESA Climate Change Initiative SST record, built to stay
 consistent over decades, which matters because DHW compares today's SST with a 1980s
 baseline taken from the same record. With NOAA's MMM method, C3S gives DHW closest
 to NOAA Coral Reef Watch's (see Validation).
 
-OSTIA is available as an option, but **its DHW runs well above NOAA's** and NOAA's
-alert levels will over-warn with it. Relative to NOAA's CoralTemp, the OSTIA record is
-cooler in the late 1980s and warmer in 2023, so its MMM comes out low and its recent
-SST high, and both push DHW up. OSTIA is reasonable for marine heatwaves, whose
-1991–2020 baseline is far less affected. Choose the product with `--sst` on the
-command line, or `constants.SST_PRODUCT` in Python, and the CLI prints a warning when
-OSTIA is used.
+OSTIA is an option for marine heatwaves and for years after 2024, when C3S ends. Its
+**DHW runs well above NOAA's** (about +9 °C-weeks in the Red Sea in 2023), so NOAA's
+alert levels will over-warn with it. OSTIA is built from the older ESA SST CCI v2.0
+satellite data, whose cold biases in the 1980s (Embury et al. 2024) make its DHW
+baseline too cool, as section 7 of the DHW validation notebook shows. Choose the product
+with `--sst` on the command line, or `constants.SST_PRODUCT` in Python, and the CLI
+prints a warning when OSTIA is used.
 
 ### Key Metric: Degree Heating Weeks (DHW)
 reefugia implements the [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/main/)
 methodology for computing DHWs — a measure of accumulated thermal 
 stress above the local maximum monthly mean temperature. 
 
-- DHW ≥ 4: coral bleaching likely
-- DHW ≥ 8: severe bleaching and mortality expected
-- DHW ≥ 12: multi-species mortality likely 
-- DHW ≥ 16: severe multi-species mortality (>50% of corals) 
-- DHW ≥ 20: near complete mortality (>80% of corals) likely
+NOAA's bleaching alert levels:
+- DHW ≥ 4 (Alert Level 1): risk of reef-wide bleaching
+- DHW ≥ 8 (Alert Level 2): risk of reef-wide bleaching with mortality of heat-sensitive corals
+- DHW ≥ 12 (Alert Level 3): risk of multi-species mortality
+- DHW ≥ 16 (Alert Level 4): risk of severe, multi-species mortality (> 50% of corals)
+- DHW ≥ 20 (Alert Level 5): risk of near complete mortality (> 80% of corals)
 
 ### References
 
-- Hobday et al. (2016) — A hierarchical approach to defining marine heatwaves. 
-  *Progress in Oceanography*, 141, 227-238. 
-  DOI: [10.1016/j.pocean.2015.12.014](https://doi.org/10.1016/j.pocean.2015.12.014)
-- NOAA Coral Reef Watch — [Methodology for the 5 km daily products](https://coralreefwatch.noaa.gov/product/5km/methodology.php)
-  (HotSpot and Degree Heating Week definitions) and
-  [climatology](https://coralreefwatch.noaa.gov/product/5km/description_climatology.php)
-  (MMM method)
-- Whitaker & DeCarlo (2024) — Re(de)fining degree-heating week. *Coral Reefs*, 43, 969–984.
-  DOI: [10.1007/s00338-024-02512-w](https://doi.org/10.1007/s00338-024-02512-w)
-- Amaya et al. (2023) — Marine heatwaves need clear definitions so coastal communities
-  can adapt. *Nature*, 616, 29–32
+- [Hobday et al. 2016](https://doi.org/10.1016/j.pocean.2015.12.014), *Progress in Oceanography*
+- NOAA Coral Reef Watch [methodology](https://coralreefwatch.noaa.gov/product/5km/methodology.php)
+  and [climatology](https://coralreefwatch.noaa.gov/product/5km/description_climatology.php)
+- [Embury et al. 2024](https://doi.org/10.1038/s41597-024-03147-w), *Scientific Data*
 
 ## Pipeline
 
@@ -86,8 +80,7 @@ reefugia computes the following from raw SST:
    centre of NOAA's original 1985–1990 + 1993 baseline. The MMM is the warmest of
    those 12 months. Keeping this older baseline makes reefugia's DHW comparable to
    NOAA's bleaching alert levels, which were calibrated on it, and avoids assuming
-   corals adapt as fast as the ocean warms (Whitaker & DeCarlo 2024 found it the best
-   predictor of observed bleaching). Setting `DHW_MMM_BASELINE = "wmo"` in
+   corals adapt as fast as the ocean warms. Setting `DHW_MMM_BASELINE = "wmo"` in
    `constants.py` uses the warmest 1991–2020 monthly mean instead
 
 MHW and DHW deliberately use different baselines, because they answer different
@@ -96,16 +89,17 @@ recent climate, so it uses the WMO 1991–2020 normal. DHW asks how far the temp
 is above what corals were historically used to, so it uses NOAA's fixed late-1980s
 baseline, on which NOAA's bleaching alert levels are calibrated. On the older baseline,
 even more of 2023 would count as a marine heatwave, which says more about long-term
-warming than about distinct heatwave events (Amaya et al. 2023).
-Both come from one download (1985–2020) and are stored in one cache.
+warming than about distinct heatwave events.
+Each has its own cache, so DHW on its own only needs the 1985–2012 SST.
 
 MHW and DHW use SST from before the start date as a lead-in, so the rolling windows
 are full from the first day of the analysis period.
 
-All intermediate products (climatology, MHW, DHW) are cached as Zarr stores in `data/`,
-separately for each SST product, so subsequent runs are fast. A cache is recomputed automatically when the settings in
-`reefugia/constants.py` or the CLI input dates or region change, but not when the code 
-changes, so delete the relevant `data/*.zarr` after changing a calculation.
+All intermediate products (MHW threshold, MMM, MHW, DHW) are cached as Zarr stores in
+`data/`, separately for each SST product, so later runs are fast. A cache is recomputed
+automatically when the settings in `reefugia/constants.py`, the region's bounds or the
+dates change. Code changes aren't detected, so bump `CACHE_VERSION` in `constants.py`
+after changing a calculation.
 
 ## Outputs
 
@@ -166,31 +160,29 @@ values). The calculation matches NOAA's exactly, and every remaining difference 
 from the inputs.
 
 Absolute DHW is very sensitive to small temperature offsets. A shift of 0.1 °C in SST
-or MMM moves peak DHW by roughly 1.5–2 °C-weeks, so the choice of SST product and
-baseline matters as much as the method. Every combination tested is below.
+or MMM moves peak DHW by about 1.5 °C-weeks, so the choice of SST product and
+baseline matters as much as the method.
 
 | SST | MMM | Spatial r | Mean peak DHW | Mean bias | RMSE |
 |---|---|---|---|---|---|
 | **C3S** | **NOAA method, from C3S (default)** | **0.68** | **11.8** | **−0.7** | **2.8** |
 | C3S | warmest 1991–2020 monthly mean | 0.65 | 9.5 | −3.1 | 4.1 |
-| OSTIA | NOAA method, from OSTIA | 0.67 | 21.5 | +8.9 | 9.8 |
 | C3S | NOAA's own | 0.79 | 16.9 | +4.3 | 5.4 |
-| OSTIA | NOAA's own | 0.82 | 17.2 | +4.6 | 5.5 |
 | NOAA CoralTemp | NOAA's own | 1.000 | 12.6 | 0.0 | 0.003 |
 
 NOAA's mean peak DHW is 12.6 °C-weeks. Bias and RMSE are the mean and the root-mean-square
 of the pixel-by-pixel difference in peak DHW, in °C-weeks.
 
-- Both Copernicus products run about 0.2 °C warmer than CoralTemp in 2023, so pairing
-  either with NOAA's own MMM overshoots.
+- C3S runs about 0.2 °C warmer than CoralTemp in 2023, so pairing it with NOAA's own
+  MMM overshoots.
 - Taking the MMM from the same product cancels that offset for C3S, which stays
   consistent with CoralTemp over the decades.
-- It does not cancel for OSTIA. OSTIA's MMM is 0.3–0.5 °C below NOAA's while its 2023
-  SST is 0.2 °C above, so its record has warmed more than CoralTemp's, and its DHW
-  runs high. A plain average of NOAA's baseline years instead of the trend makes this
-  slightly worse, so the drift is in the data, not the method.
 - The earlier default (C3S with a 1991–2020 MMM) looked closer in the mean than its
   correlation suggests, because a warmer MMM and a warmer SST partly cancelled.
+
+OSTIA gives a mean peak DHW of 21.5 (bias +8.9). Section 7 of the notebook shows this
+is not a coastal artefact but a cool 1980s baseline, with steps between OSTIA and C3S
+that come from how the records were processed.
 
 ## Tests
 Unit tests run the MHW and DHW calculations on small synthetic SST series, with no

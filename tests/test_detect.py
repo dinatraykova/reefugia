@@ -23,12 +23,11 @@ def make_sst(values, start="2023-01-01"):
 @pytest.fixture(autouse=True)
 def flat_climatology(monkeypatch):
     # flat threshold/MMM, and a lead-in that sits 1 °C below it
-    climatology = {
-        "sst_threshold": xr.DataArray(np.full(366, THRESHOLD), dims="dayofyear",
-                                      coords={"dayofyear": np.arange(1, 367)}),
-        "mmm": xr.DataArray(THRESHOLD),
-    }
-    monkeypatch.setattr(detect, "load_or_compute_climatology", lambda region: climatology)
+    threshold = xr.DataArray(np.full(366, THRESHOLD), dims="dayofyear",
+                             coords={"dayofyear": np.arange(1, 367)})
+    monkeypatch.setattr(detect, "load_or_compute_threshold",
+                        lambda region: {"sst_threshold": threshold})
+    monkeypatch.setattr(detect, "load_or_compute_mmm", lambda region: xr.DataArray(THRESHOLD))
 
     def fake_fetch(region, start, end):
         n = len(pd.date_range(start, end, freq="D"))
