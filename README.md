@@ -153,6 +153,8 @@ with a mean peak DHW of 11.8 against NOAA's 12.6 °C-weeks (bias −0.7, root-me
 error (RMSE) 2.8). The spatial correlation of peak DHW is 0.68, because the two SST
 products differ locally, most of all in the southern Red Sea.
 
+![Regional mean DHW in the Red Sea in 2023, reefugia and NOAA Coral Reef Watch](figures/dhw_timeseries_red_sea_2023.png)
+
 Given NOAA's own SST and MMM, reefugia's DHW code reproduces NOAA's published DHW
 across the whole Red Sea for all of 2023, with correlations of 1.000 in space and
 time, zero mean bias and an RMSE of 0.003 °C-weeks (the rounding of NOAA's stored
