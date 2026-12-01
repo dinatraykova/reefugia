@@ -1,6 +1,9 @@
 import functools
 
+from typing import Any, cast
+
 import numpy as np
+import pandas as pd
 import xarray as xr
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -8,11 +11,15 @@ import matplotlib.colors as mcolors
 import matplotlib.animation as animation
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
+from cartopy.mpl.geoaxes import GeoAxes
+from matplotlib.figure import Figure
+from matplotlib.typing import RcKeyType
 import imageio_ffmpeg
 
 from reefugia.analyse import hotspot, TOP_QUANTILE
 
 mpl.rcParams["animation.ffmpeg_path"] = imageio_ffmpeg.get_ffmpeg_exe()
+
 
 # ── Style ─────────────────────────────────────────────────────────────────────
 
@@ -25,7 +32,7 @@ COAST = "#7a7975"
 BLUE = "#2a78d6"
 ORANGE = "#eb6834"
 
-_STYLE = {
+_STYLE: dict[RcKeyType, Any] = {
     "font.size": 10,
     "text.color": INK,
     "axes.titlesize": 13,
@@ -98,6 +105,7 @@ def _map_axes(da: xr.DataArray, size: float = 8.0):
 
     fig, ax = plt.subplots(figsize=figsize, layout="constrained",
                            subplot_kw={"projection": ccrs.PlateCarree()})
+    ax = cast(GeoAxes, ax)
     ax.set_extent(extent, crs=ccrs.PlateCarree())
     ax.add_feature(cfeature.LAND, facecolor=LAND, edgecolor="none", zorder=2)
     ax.add_feature(cfeature.COASTLINE, edgecolor=COAST, linewidth=0.5, zorder=3)
@@ -108,6 +116,11 @@ def _map_axes(da: xr.DataArray, size: float = 8.0):
     gl.top_labels = gl.right_labels = False
     gl.xlabel_style = gl.ylabel_style = {"size": 8, "color": INK_SECONDARY}
     return fig, ax
+
+
+def _mesh(ax, da: xr.DataArray, **kwargs):
+    return ax.pcolormesh(da.longitude, da.latitude, da.values, shading="nearest",
+                         transform=ccrs.PlateCarree(), zorder=1, **kwargs)
 
 
 def _colorbar(fig, mappable, ax, label: str, **kwargs):
@@ -127,9 +140,7 @@ def _mark_hotspot(ax, lon: float, lat: float, label: str):
 
 
 def _dhw_mesh(fig, dhw_2d: xr.DataArray, ax):
-    mesh = ax.pcolormesh(dhw_2d.longitude, dhw_2d.latitude, dhw_2d.values,
-                         cmap=DHW_CMAP, norm=DHW_NORM, shading="nearest",
-                         transform=ccrs.PlateCarree(), zorder=1)
+    mesh = _mesh(ax, dhw_2d, cmap=DHW_CMAP, norm=DHW_NORM)
     centres = [(lo + hi) / 2 for lo, hi in zip(DHW_BOUNDS[:-1], DHW_BOUNDS[1:])]
     cb = _colorbar(fig, mesh, ax, "NOAA bleaching alert level (DHW, °C-weeks)",
                    ticks=centres)
@@ -144,25 +155,22 @@ def plot_mhw_days(mhw_days: xr.DataArray,
                   hotspot_lat: float,
                   hotspot_lon: float,
                   p99_days: float,
-                  title: str = None) -> plt.Figure:
+                  title: str | None = None) -> Figure:
     """Map of MHW days per pixel, with the hotspot marked."""
-    top = p99_days
     fig, ax = _map_axes(mhw_days)
-    mesh = ax.pcolormesh(mhw_days.longitude, mhw_days.latitude, mhw_days.values,
-                         cmap=HEAT_CMAP, vmin=0, vmax=top,
-                         shading="nearest", transform=ccrs.PlateCarree(), zorder=1)
+    mesh = _mesh(ax, mhw_days, cmap=HEAT_CMAP, vmin=0, vmax=p99_days)
     _colorbar(fig, mesh, ax, "Marine heatwave days", extend="max")
-    _mark_hotspot(ax, hotspot_lon, hotspot_lat, f"Hotspot (top 1%, {top:.0f}+ days)")
+    _mark_hotspot(ax, hotspot_lon, hotspot_lat, f"Hotspot (top 1%, {p99_days:.0f}+ days)")
     ax.set_title(title or "Marine heatwave days")
     return fig
 
 
 @_styled
-def plot_sst_anomaly_max(sst: xr.DataArray,
-                         climatology: xr.Dataset,
-                         title: str = None) -> plt.Figure:
-    """Map of max monthly SST anomaly (vs 1991–2020 monthly mean) per pixel."""
-    sst_monthly = sst.resample(time="MS").mean()
+def plot_sst_anomaly_max(sst_monthly: xr.DataArray,
+                         climatology: dict,
+                         title: str | None = None) -> Figure:
+    """Map of max monthly SST anomaly (vs 1991–2020 monthly mean) per pixel, from
+    sst_monthly = sst.resample(time="MS").mean()."""
     clim = climatology["monthly_mean"].sel(month=sst_monthly.time.dt.month).drop_vars("month")
     sst_anomaly = (sst_monthly - clim).compute()
     sst_anomaly_max = sst_anomaly.max(dim="time")
@@ -173,10 +181,7 @@ def plot_sst_anomaly_max(sst: xr.DataArray,
     hotspot_month = str(at_hotspot.idxmax(dim="time").values)[:7]
 
     fig, ax = _map_axes(sst_anomaly_max)
-    mesh = ax.pcolormesh(sst_anomaly_max.longitude, sst_anomaly_max.latitude,
-                         sst_anomaly_max.values, cmap=HEAT_CMAP, vmin=0,
-                         vmax=top, shading="nearest",
-                         transform=ccrs.PlateCarree(), zorder=1)
+    mesh = _mesh(ax, sst_anomaly_max, cmap=HEAT_CMAP, vmin=0, vmax=top)
     _colorbar(fig, mesh, ax, "Largest monthly SST anomaly (°C)", extend="max")
     _mark_hotspot(ax, hotspot_lon, hotspot_lat,
                   f"Hotspot (top 1%, {top:.1f}+ °C, {hotspot_month})")
@@ -189,7 +194,7 @@ def plot_dhw(dhw: xr.DataArray,
              hotspot_lat: float,
              hotspot_lon: float,
              p99_dhw: float,
-             title: str = None) -> plt.Figure:
+             title: str | None = None) -> Figure:
     """Map of peak DHW per pixel with NOAA alert bands, hotspot marked."""
     dhw_max = dhw.max(dim="time").compute()
     at_hotspot = dhw.sel(latitude=hotspot_lat, longitude=hotspot_lon)
@@ -205,7 +210,7 @@ def plot_dhw(dhw: xr.DataArray,
 
 @_styled
 def plot_dhw_animation(dhw: xr.DataArray,
-                       title: str = None) -> animation.FuncAnimation:
+                       title: str | None = None) -> animation.FuncAnimation:
     """Animation of daily DHW with NOAA alert bands."""
     dhw_computed = dhw.compute()
     dates = [str(t)[:10] for t in dhw_computed.time.values]
@@ -225,13 +230,11 @@ def plot_dhw_animation(dhw: xr.DataArray,
 
 @_styled
 def plot_trend_map(slope_da: xr.DataArray,
-                   title: str = "DHW trend") -> plt.Figure:
+                   title: str = "DHW trend") -> Figure:
     """Map of per-pixel DHW trend from pixel_trend()."""
     vmax = float(np.nanpercentile(np.abs(slope_da.values), 97))
     fig, ax = _map_axes(slope_da)
-    mesh = ax.pcolormesh(slope_da.longitude, slope_da.latitude, slope_da.values,
-                         cmap=DIVERGING_CMAP, vmin=-vmax, vmax=vmax, shading="nearest",
-                         transform=ccrs.PlateCarree(), zorder=1)
+    mesh = _mesh(ax, slope_da, cmap=DIVERGING_CMAP, vmin=-vmax, vmax=vmax)
     _colorbar(fig, mesh, ax, "DHW trend (°C-weeks per year)", extend="both")
     ax.set_title(title)
     return fig
@@ -240,13 +243,11 @@ def plot_trend_map(slope_da: xr.DataArray,
 @_styled
 def plot_dhw_difference(diff: xr.DataArray,
                         r_spatial: float,
-                        title: str = None) -> plt.Figure:
+                        title: str | None = None) -> Figure:
     """Map of peak DHW minus reference peak DHW (e.g. NOAA CRW), from compare_dhw()."""
     vmax = float(np.nanpercentile(np.abs(diff.values), 98))
     fig, ax = _map_axes(diff)
-    mesh = ax.pcolormesh(diff.longitude, diff.latitude, diff.values,
-                         cmap=DIVERGING_CMAP, vmin=-vmax, vmax=vmax, shading="nearest",
-                         transform=ccrs.PlateCarree(), zorder=1)
+    mesh = _mesh(ax, diff, cmap=DIVERGING_CMAP, vmin=-vmax, vmax=vmax)
     _colorbar(fig, mesh, ax, "Peak DHW difference (°C-weeks)", extend="both")
     ax.text(0.97, 0.97, f"spatial r = {r_spatial:.2f}", transform=ax.transAxes,
             ha="right", va="top", fontsize=10, zorder=6,
@@ -258,14 +259,13 @@ def plot_dhw_difference(diff: xr.DataArray,
 @_styled
 def plot_map(da: xr.DataArray,
              label: str,
-             title: str = None,
+             title: str | None = None,
              cmap=HEAT_CMAP,
-             **kwargs) -> plt.Figure:
+             **kwargs) -> Figure:
     """Map of any 2D field (latitude, longitude) in the reefugia style.
     Extra keyword arguments (e.g. vmin, vmax) go to pcolormesh."""
     fig, ax = _map_axes(da)
-    mesh = ax.pcolormesh(da.longitude, da.latitude, da.values, cmap=cmap,
-                         shading="nearest", transform=ccrs.PlateCarree(), zorder=1, **kwargs)
+    mesh = _mesh(ax, da, cmap=cmap, **kwargs)
     _colorbar(fig, mesh, ax, label)
     if title:
         ax.set_title(title)
@@ -277,13 +277,13 @@ def plot_map(da: xr.DataArray,
 @_styled
 def plot_monthly_matrix(da: xr.DataArray,
                         label: str = "DHW (°C-weeks)",
-                        title: str = None,
-                        alert_levels: bool = True) -> plt.Figure:
+                        title: str | None = None,
+                        alert_levels: bool = True) -> Figure:
     """Month × year matrix of regional mean and top 1% of pixels (bar chart for one year)."""
     month_labels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    def by_month_year(series, how):
+    def by_month_year(series, how) -> pd.DataFrame:
         df = series.compute().to_series().rename("value").reset_index()
         df["year"], df["month"] = df["time"].dt.year, df["time"].dt.month
         return df.groupby(["month", "year"])["value"].agg(how).unstack("year")
@@ -296,8 +296,8 @@ def plot_monthly_matrix(da: xr.DataArray,
 
     if len(matrix.columns) == 1:
         year = matrix.columns[0]
-        mean = matrix[year].reindex(range(1, 13)).values
-        peak = matrix_max[year].reindex(range(1, 13)).values
+        mean = matrix[year].reindex(range(1, 13)).to_numpy()
+        peak = matrix_max[year].reindex(range(1, 13)).to_numpy()
         y = np.arange(12)
 
         fig, ax = plt.subplots(figsize=(8, 5.5), layout="constrained")
@@ -327,9 +327,10 @@ def plot_monthly_matrix(da: xr.DataArray,
 
     else:
         years = list(matrix.columns)
-        vmax = float(np.nanmax(matrix_max.values))
+        vmax = float(np.nanmax(matrix_max.to_numpy()))
         fig, axes = plt.subplots(1, 2, figsize=(max(10, 0.5 * len(years) + 6), 5.5),
                                  layout="constrained", sharey=True)
+        meshes = []
         for ax, mat, subtitle in zip(axes, [matrix, matrix_max],
                                      ["Regional mean", "Top 1% of pixels"]):
             mesh = ax.pcolormesh(np.arange(len(years) + 1), np.arange(13),
@@ -344,7 +345,8 @@ def plot_monthly_matrix(da: xr.DataArray,
             for side in ("left", "bottom"):
                 ax.spines[side].set_visible(False)
             ax.set_title(subtitle, fontsize=11)
-        _colorbar(fig, mesh, axes, label)
+            meshes.append(mesh)
+        _colorbar(fig, meshes[0], axes, label)
         fig.suptitle(title or f"Monthly {label}", x=0.01, ha="left",
                      fontsize=13, fontweight="bold")
 
@@ -354,7 +356,7 @@ def plot_monthly_matrix(da: xr.DataArray,
 @_styled
 def plot_trend(trend: dict,
                region_name: str = "",
-               title: str = None) -> plt.Figure:
+               title: str | None = None) -> Figure:
     """Annual max DHW with fitted trend."""
     years, values, y_fit = trend["years"], trend["values"], trend["y_fit"]
     degree_label = {1: "Linear", 2: "Quadratic", 3: "Cubic"}.get(

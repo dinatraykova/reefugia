@@ -1,4 +1,3 @@
-import xarray as xr
 import copernicusmarine
 
 from reefugia import constants
@@ -10,7 +9,7 @@ SST_DATASETS = {
 }
 
 # Bounding boxes for key coral reef regions
-# TODO: replace with proper polygon boundaries from regionmask for finer analysis
+# TODO: replace with polygon boundaries (regionmask)
 REGIONS = {
     "coral_triangle": {
         # Philippines to the Solomon Islands (Veron et al. 2009)
@@ -20,48 +19,48 @@ REGIONS = {
         "max_lat": 20.0,
     },
     "andaman_sea": {
-        # Extends 92°E to 100°E, 4°N to 20°N
+        # Myanmar coast to the northern tip of Sumatra
         "min_lon": 92.0,
         "max_lon": 100.0,
         "min_lat": 5.0,
         "max_lat": 16.0,
     },
-        "great_barrier_reef": {
-        # Torres Strait (9°S) to Lady Elliot Island (24°S), along Queensland coast
+    "great_barrier_reef": {
+        # Torres Strait (9°S) to Lady Elliot Island (24°S)
         "min_lon": 142.0,
         "max_lon": 154.0,
         "min_lat": -24.5,
-        "max_lat":  -9.0,
+        "max_lat": -9.0,
     },
     "red_sea": {
-        # Bab-el-Mandeb strait (12°N) to Gulf of Suez/Aqaba (30°N)
-        "min_lon":  32.0,
-        "max_lon":  43.5,
-        "min_lat":  12.0,
-        "max_lat":  30.0,
+        # Bab-el-Mandeb strait (12°N) to the Gulfs of Suez and Aqaba (30°N)
+        "min_lon": 32.0,
+        "max_lon": 43.5,
+        "min_lat": 12.0,
+        "max_lat": 30.0,
     },
 }
+
 
 def get_region(region_name: str) -> dict:
     """Bounding box for a named region."""
     if region_name not in REGIONS:
-        raise ValueError(f"Unknown region '{region_name}'. Available regions: {list(REGIONS.keys())}")
+        raise ValueError(f"Unknown region '{region_name}'. Available regions: {list(REGIONS)}")
     return REGIONS[region_name]
 
-def dataset_id(product: str = None) -> str:
+
+def dataset_id(product: str | None = None) -> str:
     """Copernicus dataset ID for an SST product (default constants.SST_PRODUCT)."""
     product = product or constants.SST_PRODUCT
     if product not in SST_DATASETS:
         raise ValueError(f"Unknown SST product '{product}'. Options: {list(SST_DATASETS)}")
     return SST_DATASETS[product]
 
-def fetch_data(region_name: str, start: str, end: str, product: str = None):
-    """Copernicus SST for a region and date range (in Kelvin), from
-    constants.SST_PRODUCT unless another product is given."""
 
+def fetch_data(region_name: str, start: str, end: str, product: str | None = None):
+    """Lazy Copernicus SST (K) for a region and date range (default constants.SST_PRODUCT)."""
     region = get_region(region_name)
-
-    dataset = copernicusmarine.open_dataset(
+    return copernicusmarine.open_dataset(
         dataset_id=dataset_id(product),
         minimum_longitude=region["min_lon"],
         maximum_longitude=region["max_lon"],
@@ -71,4 +70,3 @@ def fetch_data(region_name: str, start: str, end: str, product: str = None):
         end_datetime=end,
         variables=["analysed_sst"],
     )
-    return dataset

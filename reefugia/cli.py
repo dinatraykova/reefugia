@@ -10,6 +10,7 @@ import click
 from reefugia import constants, fetch, detect, analyse, visualise
 from reefugia.constants import ANALYSIS_START, ANALYSIS_END
 
+
 @click.command()
 @click.option("--region", type=click.Choice(sorted(fetch.REGIONS)), default="coral_triangle",
               show_default=True, help="Region to analyse")
@@ -26,7 +27,6 @@ def main(region, start, end, sst_product):
         raise click.BadParameter("--end is before --start")
     start, end = start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
 
-    constants.SST_PRODUCT = sst_product
     tag = f"{region}_{sst_product}_{start}_{end}"
 
     start_time = time.time()
@@ -35,13 +35,12 @@ def main(region, start, end, sst_product):
                     "+9 °C-weeks in the Red Sea in 2023), so NOAA's alert levels will "
                     "over-warn. Use --sst c3s for DHW; see the README.", fg="yellow")
     click.echo(f"\n🌊 Fetching {sst_product.upper()} SST for {region} from {start} to {end}...")
-    ds = fetch.fetch_data(region, start, end)
+    ds = fetch.fetch_data(region, start, end, sst_product)
     sst = ds["analysed_sst"]
     ocean_mask = ~sst.isel(time=0).isnull().compute()
 
-    # MHW 
-    mhw = detect.load_or_compute_mhw(sst, region, start, end)
-    mhw_days = mhw["mhw"].sum(dim="time").compute()
+    mhw = detect.load_or_compute_mhw(sst, region, start, end, sst_product)
+    mhw_days = mhw["mhw"].sum(dim="time").where(ocean_mask).compute()
     mhw_summary = analyse.summarise_mhw(mhw_days, ocean_mask)
 
     click.echo("\n── MHW Summary ──────────────────")
@@ -50,8 +49,7 @@ def main(region, start, end, sst_product):
     click.echo(f"Top 1% MHW days:   {mhw_summary['p99_days']:.0f}+ (max {mhw_summary['max_days']:.0f})")
     click.echo(f"% ocean affected:  {mhw_summary['pct_affected']:.1f}%")
 
-    # DHW 
-    dhw = detect.load_or_compute_dhw(sst, region, start, end)
+    dhw = detect.load_or_compute_dhw(sst, region, start, end, sst_product)
     dhw_summary = analyse.summarise_dhw(dhw, ocean_mask)
 
     click.echo("\n── DHW Summary ──────────────────")
@@ -60,13 +58,13 @@ def main(region, start, end, sst_product):
     click.echo(f"% above 4 DHW:  {dhw_summary['pct_above_4']:.1f}%")
     click.echo(f"% above 8 DHW:  {dhw_summary['pct_above_8']:.1f}%")
 
-    # Monthly SST anomaly 
     click.echo("\n── Monthly SST Anomaly ──────────")
-    climatology = detect.load_or_compute_climatology(region)
-    anomaly = analyse.monthly_sst_anomaly(sst, climatology["monthly_mean"], ocean_mask)
+    climatology = detect.load_or_compute_climatology(region, sst_product)
+    # monthly means once, for both the table and the map (reads the SST once)
+    sst_monthly = sst.resample(time="MS").mean().compute()
+    anomaly = analyse.monthly_sst_anomaly(sst_monthly, climatology["monthly_mean"], ocean_mask)
     click.echo(anomaly.to_string())
 
-    # Save data 
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     output_dir = os.path.join(repo_root, "outputs")
     os.makedirs(output_dir, exist_ok=True)
@@ -84,7 +82,6 @@ def main(region, start, end, sst_product):
 
     click.echo(f"\nData saved to {output_dir}/")
 
-    # Plots 
     click.echo("\n── Generating plots ─────────────")
     place = visualise.pretty_region(region)
     year = start[:4] if start[:4] == end[:4] else f"{start[:4]}–{end[:4]}"
@@ -112,7 +109,7 @@ def main(region, start, end, sst_product):
     plt.close(fig)
 
     fig = visualise.plot_sst_anomaly_max(
-        sst,
+        sst_monthly,
         climatology,
         title=f"Largest monthly SST anomaly, {year} — {place}"
     )
@@ -131,14 +128,13 @@ def main(region, start, end, sst_product):
 
     click.echo(f"Plots saved to {output_dir}/")
 
-    # Animation 
     click.echo("\n── Generating DHW animation ─────")
     anim = visualise.plot_dhw_animation(dhw, title=f"DHW — {place}")
     anim.save(
         os.path.join(output_dir, f"dhw_animation_{tag}.mp4"),
         writer="ffmpeg",
         fps=10,
-        dpi = 80
+        dpi=80,
     )
     plt.close()
     click.echo("Animation saved!")

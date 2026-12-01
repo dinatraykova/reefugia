@@ -26,10 +26,11 @@ def flat_climatology(monkeypatch):
     threshold = xr.DataArray(np.full(366, THRESHOLD), dims="dayofyear",
                              coords={"dayofyear": np.arange(1, 367)})
     monkeypatch.setattr(detect, "load_or_compute_threshold",
-                        lambda region: {"sst_threshold": threshold})
-    monkeypatch.setattr(detect, "load_or_compute_mmm", lambda region: xr.DataArray(THRESHOLD))
+                        lambda region, product=None: {"sst_threshold": threshold})
+    monkeypatch.setattr(detect, "load_or_compute_mmm",
+                        lambda region, product=None: xr.DataArray(THRESHOLD))
 
-    def fake_fetch(region, start, end):
+    def fake_fetch(region, start, end, product=None):
         n = len(pd.date_range(start, end, freq="D"))
         return xr.Dataset({"analysed_sst": make_sst(np.full(n, THRESHOLD - 1), start=start)})
     monkeypatch.setattr(detect.fetch, "fetch_data", fake_fetch)
@@ -67,7 +68,7 @@ def test_short_run_is_not_joined_to_an_event():
 
 def test_event_before_the_start_date_is_joined_across_the_gap(monkeypatch):
     # lead-in: an event ending two days before the start, then a cool day
-    def fetch_hot_lead_in(region, start, end):
+    def fetch_hot_lead_in(region, start, end, product=None):
         n = len(pd.date_range(start, end, freq="D"))
         lead = [THRESHOLD + 1] * (n - 1) + [THRESHOLD - 1]
         return xr.Dataset({"analysed_sst": make_sst(lead, start=start)})
@@ -237,7 +238,7 @@ def test_mmm_noaa_matches_numpy_polyfit():
              for y in range(1985, 2013) for m in range(1, 13)}
     sst = daily_with_monthly_values(lambda y, m: table[(y, m)])
     years = np.arange(1985, 2013)
-    per_month = [np.polyval(np.polyfit(years, [table[(y, m)] for y in years], 1), 1988.2857142857142)
+    per_month = [np.polyval(np.polyfit(years, [table[(y, m)] for y in range(1985, 2013)], 1), 1988.2857142857142)
                  for m in range(1, 13)]
     assert detect.compute_mmm_noaa(sst).values.item() == pytest.approx(max(per_month), abs=1e-9)
 

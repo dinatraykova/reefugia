@@ -3,21 +3,21 @@
 [![tests](https://github.com/dinatraykova/reefugia/actions/workflows/tests.yml/badge.svg)](https://github.com/dinatraykova/reefugia/actions/workflows/tests.yml)
 
 A simple open-source Python toolkit for detecting marine heatwave (MHW)
-conditions and coral bleaching thermal stress in the Coral Triangle, 
-Andaman Sea, Red Sea or the Great Barrier Reef using Copernicus Marine 
+conditions and coral bleaching thermal stress in the Coral Triangle,
+Andaman Sea, Red Sea or the Great Barrier Reef using Copernicus Marine
 Service data.
 
 ## Motivation 🐠
-Despite covering only a small fraction of the sea floor, coral reefs are 
-home to over a quarter of marine life. 
-Marine heatwaves are periods of anomalously warm sea surface temperature 
-and are the primary cause of mass coral bleaching events. 
-*reefugia* (from *refugia* — ecological safe havens where species survive 
-environmental stress) is a simple, open-source pipeline for detecting and 
+Despite covering only a small fraction of the sea floor, coral reefs are
+home to over a quarter of marine life.
+Marine heatwaves are periods of anomalously warm sea surface temperature
+and are the primary cause of mass coral bleaching events.
+*reefugia* (from *refugia* — ecological safe havens where species survive
+environmental stress) is a simple, open-source pipeline for detecting and
 analysing thermal stress events using public satellite and reanalysis data.
 
 ## Data Sources 🌊
-Sea surface temperature comes from the [Copernicus Marine Service](https://marine.copernicus.eu/), 
+Sea surface temperature comes from the [Copernicus Marine Service](https://marine.copernicus.eu/),
 which provides free, open access to ocean data with no quotas. Two SST products are
 supported, and the same one is used for every step. NOAA Coral Reef Watch DHW is
 used as an independent reference to validate reefugia's DHW.
@@ -38,13 +38,13 @@ OSTIA is an option for marine heatwaves and for years after 2024, when C3S ends.
 alert levels will over-warn with it. OSTIA is built from the older ESA SST CCI v2.0
 satellite data, whose cold biases in the 1980s (Embury et al. 2024) make its DHW
 baseline too cool, as section 7 of the DHW validation notebook shows. Choose the product
-with `--sst` on the command line, or `constants.SST_PRODUCT` in Python, and the CLI
-prints a warning when OSTIA is used.
+with `--sst` on the command line, or the `product` argument in Python (default
+`constants.SST_PRODUCT`), and the CLI prints a warning when OSTIA is used.
 
 ### Key Metric: Degree Heating Weeks (DHW)
 reefugia implements the [NOAA Coral Reef Watch](https://coralreefwatch.noaa.gov/main/)
-methodology for computing DHWs — a measure of accumulated thermal 
-stress above the local maximum monthly mean temperature. 
+methodology for computing DHWs — a measure of accumulated thermal
+stress above the local maximum monthly mean temperature.
 
 NOAA's bleaching alert levels:
 - DHW ≥ 4 (Alert Level 1): risk of reef-wide bleaching
@@ -121,8 +121,8 @@ For each run, reefugia saves to `outputs/`:
 - `dhw_animation_{region}_{sst}_{start}_{end}.mp4` — daily DHW animation
 
 ## Validation
-Both products are checked against independent reference products for the Red Sea
-in 2023, a year of severe thermal stress there. The notebooks are in
+MHW and DHW are both checked against independent references for the Red Sea in
+2023, a year of severe thermal stress there. The notebooks are in
 `notebooks/validation/`.
 
 ### Marine heatwaves
@@ -148,7 +148,7 @@ marineHeatWaves patched for NumPy 2 (see the notebook).
 Red Sea.
 
 With the defaults (C3S SST and NOAA's MMM method) the timing matches closely, with a
-correlation of 0.995 for the regional mean through the year, and the level is close,
+correlation of 0.994 for the regional mean through the year, and the level is close,
 with a mean peak DHW of 11.8 against NOAA's 12.6 °C-weeks (bias −0.7, root-mean-square
 error (RMSE) 2.8). The spatial correlation of peak DHW is 0.68, because the two SST
 products differ locally, most of all in the southern Red Sea.
@@ -195,9 +195,9 @@ uv run pytest
 ```
 
 ## Default Analysis Period
-The default time range (2023-01-01 to 2023-12-31) corresponds to the 
-fourth global mass coral bleaching event — the worst on record. The 
-Coral Triangle experienced severe thermal stress during this period, 
+The default time range (2023-01-01 to 2023-12-31) corresponds to the
+fourth global mass coral bleaching event — the worst on record. The
+Coral Triangle experienced severe thermal stress during this period,
 making it an ideal test case for reefugia's detection pipeline.
 
 ## Installation
@@ -212,8 +212,8 @@ uv sync
 
 `uv sync` downloads a suitable Python if needed, creates a `.venv/` virtual
 environment, and installs reefugia (in editable mode) with the exact
-dependency versions recorded in `uv.lock`, plus the dev tools (`ipykernel`,
-`jupyterlab`, `pytest`). Run it again whenever `pyproject.toml` changes.
+dependency versions recorded in `uv.lock`, plus the dev tools (Jupyter, `nbstripout`,
+`pytest`). Run it again whenever `pyproject.toml` changes.
 
 Or with pip:
 
